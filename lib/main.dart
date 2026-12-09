@@ -1,3 +1,5 @@
+import 'native.dart';
+import 'protection_card.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -227,6 +229,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _set(String key, bool v) async {
     await p.setBool(key, v);
+    await Native.syncFrom(p);
     setState(() {});
   }
 
@@ -371,6 +374,8 @@ class _HomeScreenState extends State<HomeScreen>
                     blockSpam, (v) => _set('blockSpam', v)),
               ]),
             ),
+            const SizedBox(height: 16),
+            const ProtectionCard(),
             const SizedBox(height: 16),
             Glass(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
