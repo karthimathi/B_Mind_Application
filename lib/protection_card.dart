@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'native.dart';
 
 class ProtectionCard extends StatefulWidget {
-  const ProtectionCard({super.key});
+  final bool premium;
+  final ValueChanged<bool> onRole;
+  const ProtectionCard({super.key, required this.premium, required this.onRole});
   @override
   State<ProtectionCard> createState() => _ProtectionCardState();
 }
@@ -11,20 +12,19 @@ class ProtectionCard extends StatefulWidget {
 class _ProtectionCardState extends State<ProtectionCard>
     with WidgetsBindingObserver {
   bool roleOn = false;
+  int used = 0;
   List<String> blocked = [];
-  final number = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _init();
+    _refresh();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    number.dispose();
     super.dispose();
   }
 
@@ -33,40 +33,28 @@ class _ProtectionCardState extends State<ProtectionCard>
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
-  Future<void> _init() async {
-    final p = await SharedPreferences.getInstance();
-    await Native.syncFrom(p);
-    await _refresh();
-  }
-
   Future<void> _refresh() async {
     final r = await Native.isRoleHeld();
     final l = await Native.log();
+    final u = await Native.usage();
     if (!mounted) return;
     setState(() {
       roleOn = r;
       blocked = l;
+      used = u;
     });
+    widget.onRole(r);
   }
 
   Future<void> _activate() async {
     final ok = await Native.requestRole();
     if (!mounted) return;
     setState(() => roleOn = ok);
+    widget.onRole(ok);
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Call screening was not activated (needs Android 10+)')));
     }
-  }
-
-  Future<void> _add() async {
-    final n = number.text.trim();
-    if (n.length < 6) return;
-    await Native.addSpam(n);
-    number.clear();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Added to spam list')));
   }
 
   @override
@@ -98,22 +86,17 @@ class _ProtectionCardState extends State<ProtectionCard>
                   child: const Text('Activate call protection')),
             ),
           ],
-          const SizedBox(height: 16),
-          const Text('Add a spam number',
-              style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: number,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                    hintText: 'Phone number', isDense: true),
-              ),
+          if (!widget.premium) ...[
+            const SizedBox(height: 14),
+            Text('Standard: $used of $kFreeLimit spam blocks used this month',
+                style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+              value: (used / kFreeLimit).clamp(0.0, 1.0).toDouble(),
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(6),
             ),
-            const SizedBox(width: 8),
-            FilledButton.tonal(onPressed: _add, child: const Text('Add')),
-          ]),
+          ],
           const SizedBox(height: 16),
           Row(children: [
             const Expanded(

@@ -1,18 +1,22 @@
-import 'native.dart';
-import 'protection_card.dart';
-import 'dart:ui';
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'auth_screen.dart';
+import 'info_screens.dart';
+import 'native.dart';
+import 'protection_card.dart';
+import 'spam_screen.dart';
+import 'widgets.dart';
 
-void main() => runApp(const BMindApp());
-
-Route fade(Widget page) => PageRouteBuilder(
-      transitionDuration: const Duration(milliseconds: 600),
-      pageBuilder: (_, __, ___) => page,
-      transitionsBuilder: (_, a, __, child) =>
-          FadeTransition(opacity: a, child: child),
-    );
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  runApp(const BMindApp());
+}
 
 class BMindApp extends StatelessWidget {
   const BMindApp({super.key});
@@ -32,167 +36,17 @@ class BMindApp extends StatelessWidget {
 class Gate extends StatelessWidget {
   const Gate({super.key});
   @override
-  Widget build(BuildContext context) => FutureBuilder<SharedPreferences>(
-        future: SharedPreferences.getInstance(),
+  Widget build(BuildContext context) => StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
         builder: (c, s) {
-          if (!s.hasData) {
-            return const Scaffold(
-                body: Center(child: CircularProgressIndicator()));
+          if (s.connectionState == ConnectionState.waiting) {
+            return const Scaffold(body: Center(child: CircularProgressIndicator()));
           }
-          return s.data!.getString('email') == null
-              ? const LoginScreen()
-              : const HomeScreen();
+          return s.data == null ? const AuthScreen() : const HomeScreen();
         },
       );
 }
 
-// ---------- Effects ----------
-class AnimatedBg extends StatefulWidget {
-  final Widget child;
-  const AnimatedBg({super.key, required this.child});
-  @override
-  State<AnimatedBg> createState() => _AnimatedBgState();
-}
-
-class _AnimatedBgState extends State<AnimatedBg>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(seconds: 8))
-    ..repeat(reverse: true);
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        builder: (_, child) => Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.lerp(Alignment.topLeft, Alignment.topRight, _c.value)!,
-              end: Alignment.lerp(Alignment.bottomRight, Alignment.bottomLeft, _c.value)!,
-              colors: const [Color(0xFF0F0C29), Color(0xFF302B63), Color(0xFF24243E)],
-            ),
-          ),
-          child: child,
-        ),
-        child: widget.child,
-      );
-}
-
-class Glass extends StatelessWidget {
-  final Widget child;
-  const Glass({super.key, required this.child});
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
-            ),
-            child: child,
-          ),
-        ),
-      );
-}
-
-// ---------- Login ----------
-class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
-  @override
-  State<LoginScreen> createState() => _LoginScreenState();
-}
-
-class _LoginScreenState extends State<LoginScreen> {
-  final email = TextEditingController();
-  final pass = TextEditingController();
-  bool hide = true;
-  String? error;
-
-  Future<void> _login() async {
-    if (!email.text.contains('@') || pass.text.length < 6) {
-      setState(() => error = 'Enter a valid email and a password of 6+ characters');
-      return;
-    }
-    final p = await SharedPreferences.getInstance();
-    await p.setString('email', email.text.trim());
-    if (!mounted) return;
-    Navigator.pushReplacement(context, fade(const HomeScreen()));
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        body: AnimatedBg(
-          child: SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: 1),
-                  duration: const Duration(milliseconds: 900),
-                  curve: Curves.easeOutCubic,
-                  builder: (_, v, child) => Opacity(
-                    opacity: v,
-                    child: Transform.translate(
-                        offset: Offset(0, 40 * (1 - v)), child: child),
-                  ),
-                  child: Glass(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.shield, size: 64, color: Color(0xFF8E7CFF)),
-                      const SizedBox(height: 8),
-                      const Text('BMind',
-                          style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold)),
-                      const Text('Smart call protection'),
-                      const SizedBox(height: 24),
-                      TextField(
-                        controller: email,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(
-                            labelText: 'Email', prefixIcon: Icon(Icons.email)),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: pass,
-                        obscureText: hide,
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          prefixIcon: const Icon(Icons.lock),
-                          suffixIcon: IconButton(
-                            icon: Icon(hide ? Icons.visibility : Icons.visibility_off),
-                            onPressed: () => setState(() => hide = !hide),
-                          ),
-                        ),
-                      ),
-                      if (error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Text(error!,
-                              style: const TextStyle(color: Colors.redAccent)),
-                        ),
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                            onPressed: _login, child: const Text('Log in')),
-                      ),
-                    ]),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-}
-
-// ---------- Home ----------
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -202,7 +56,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   late SharedPreferences p;
-  bool ready = false;
+  bool ready = false, roleOn = false;
+  StreamSubscription? _planSub, _spamSub;
   late final AnimationController _pulse = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1500))
     ..repeat(reverse: true);
@@ -217,12 +72,29 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     SharedPreferences.getInstance().then((v) {
       p = v;
-      setState(() => ready = true);
+      _listen();
+      Native.syncFrom(p);
+      if (mounted) setState(() => ready = true);
     });
+  }
+
+  void _listen() {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final doc = FirebaseFirestore.instance.collection('users').doc(uid);
+    _planSub = doc.snapshots().listen((d) {
+      p.setBool('premium', d.data()?['premium'] == true);
+      Native.syncFrom(p);
+      if (mounted) setState(() {});
+    }, onError: (_) {});
+    _spamSub = doc.collection('spam').snapshots().listen((q) {
+      Native.setSpam(q.docs.map((e) => e.id).toList());
+    }, onError: (_) {});
   }
 
   @override
   void dispose() {
+    _planSub?.cancel();
+    _spamSub?.cancel();
     _pulse.dispose();
     super.dispose();
   }
@@ -230,7 +102,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _set(String key, bool v) async {
     await p.setBool(key, v);
     await Native.syncFrom(p);
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   Future<void> _contacts(bool v) async {
@@ -246,29 +118,33 @@ class _HomeScreenState extends State<HomeScreen>
     await _set('contacts', v);
   }
 
-  Future<void> _togglePlan() async {
+  void _unknownChanged(bool v) {
     if (premium) {
-      await _set('premium', false);
-      return;
+      _set('blockUnknown', v);
+    } else {
+      _upsell();
     }
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Upgrade to Premium'),
-        content: const Text('Demo only: no payment is taken.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Upgrade')),
-        ],
-      ),
-    );
-    if (ok == true) await _set('premium', true);
   }
 
+  void _upsell() => showDialog(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Premium feature'),
+          content: const Text(
+              'Premium (₹11 per month) gives unlimited spam blocking, unknown and private number blocking, repeated caller blocking and no ads.\n\nSubscriptions will start after BMind is published on Google Play.'),
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
+          ],
+        ),
+      );
+
   Future<void> _logout() async {
-    await p.remove('email');
-    if (!mounted) return;
-    Navigator.pushReplacement(context, fade(const LoginScreen()));
+    for (final k in ['contacts', 'blockUnknown', 'blockSpam', 'premium']) {
+      await p.setBool(k, false);
+    }
+    await Native.syncFrom(p);
+    await Native.setSpam([]);
+    await FirebaseAuth.instance.signOut();
   }
 
   Widget _tile(IconData icon, String title, String sub, bool value,
@@ -296,19 +172,18 @@ class _HomeScreenState extends State<HomeScreen>
     if (!ready) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    final active = blockUnknown || blockSpam;
-    final name = (p.getString('email') ?? '').split('@').first;
+    final active = roleOn && (blockSpam || (premium && blockUnknown));
+    final email = FirebaseAuth.instance.currentUser?.email ?? '';
     return Scaffold(
       body: AnimatedBg(
         child: SafeArea(
           child: ListView(padding: const EdgeInsets.all(20), children: [
             Row(children: [
               Expanded(
-                child: Text('Hello,\n$name',
+                child: Text('Hello,\n${email.split('@').first}',
                     style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
               ),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 400),
+              Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: premium ? const Color(0xFFFFB300) : Colors.white24,
@@ -319,17 +194,28 @@ class _HomeScreenState extends State<HomeScreen>
                         fontWeight: FontWeight.bold,
                         color: premium ? Colors.black : Colors.white)),
               ),
-              IconButton(onPressed: _logout, icon: const Icon(Icons.logout)),
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'help') Navigator.push(context, fade(const HelpScreen()));
+                  if (v == 'terms') Navigator.push(context, fade(const TermsScreen()));
+                  if (v == 'out') _logout();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'help', child: Text('Help')),
+                  PopupMenuItem(value: 'terms', child: Text('Terms and Conditions')),
+                  PopupMenuItem(value: 'out', child: Text('Log out')),
+                ],
+              ),
             ]),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             Center(
               child: ScaleTransition(
                 scale: Tween(begin: 0.92, end: 1.08).animate(
                     CurvedAnimation(parent: _pulse, curve: Curves.easeInOut)),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 500),
-                  width: 140,
-                  height: 140,
+                  width: 130,
+                  height: 130,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: LinearGradient(
@@ -346,11 +232,11 @@ class _HomeScreenState extends State<HomeScreen>
                     ],
                   ),
                   child: Icon(active ? Icons.shield : Icons.shield_outlined,
-                      size: 70, color: Colors.white),
+                      size: 64, color: Colors.white),
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Center(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 400),
@@ -360,20 +246,39 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
             const SizedBox(height: 20),
-            const ProtectionCard(),
+            ProtectionCard(
+              premium: premium,
+              onRole: (r) {
+                if (mounted && r != roleOn) setState(() => roleOn = r);
+              },
+            ),
             const SizedBox(height: 16),
             Glass(
               child: Column(children: [
                 _tile(Icons.contacts, 'Allow contacts',
                     'Your saved contacts are never blocked', contacts, _contacts),
-                _tile(Icons.help_outline, 'Block unknown numbers',
-                    'Blocks numbers not in your contacts', blockUnknown,
-                    (v) => _set('blockUnknown', v)),
-                _tile(Icons.report_gmailerrorred, 'Block spam calls',
+                _tile(
+                    Icons.help_outline,
+                    'Block unknown numbers',
+                    premium ? 'Blocks private and unsaved numbers' : 'Premium feature',
+                    premium && blockUnknown,
+                    _unknownChanged),
+                _tile(
+                    Icons.report_gmailerrorred,
+                    'Block spam calls',
                     premium
-                        ? 'Premium: all spam calls are blocked'
-                        : 'Standard: repeated spam callers only',
-                    blockSpam, (v) => _set('blockSpam', v)),
+                        ? 'Premium: unlimited blocking'
+                        : 'Standard: up to $kFreeLimit blocks per month',
+                    blockSpam,
+                    (v) => _set('blockSpam', v)),
+                ListTile(
+                  leading: const Icon(Icons.list_alt),
+                  title: const Text('My spam numbers'),
+                  subtitle: const Text('Add or delete numbers you reported',
+                      style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context, fade(const SpamScreen())),
+                ),
               ]),
             ),
             const SizedBox(height: 16),
@@ -382,15 +287,19 @@ class _HomeScreenState extends State<HomeScreen>
                 Text(premium ? 'Premium plan' : 'Standard plan',
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                _feature('Block repeated spam callers', true),
-                _feature('Block all spam calls (unlimited)', premium),
-                _feature('Priority spam database updates', premium),
+                _feature('Block reported spam numbers (limited per month)', true),
+                _feature('Unlimited spam blocking', premium),
+                _feature('Block unknown and private numbers', premium),
+                _feature('Block repeated callers', premium),
+                _feature('No advertisements', premium),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.tonal(
-                    onPressed: _togglePlan,
-                    child: Text(premium ? 'Switch to Standard' : 'Upgrade to Premium'),
+                    onPressed: premium ? null : _upsell,
+                    child: Text(premium
+                        ? 'You are on Premium'
+                        : 'Upgrade to Premium  ₹11/month'),
                   ),
                 ),
               ]),

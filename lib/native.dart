@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// Standard plan: spam blocks allowed per month. Change this one number to change the limit.
+const kFreeLimit = 10;
+
 class Native {
   static const _c = MethodChannel('bmind/native');
 
@@ -11,8 +14,23 @@ class Native {
         'blockUnknown': p.getBool('blockUnknown') ?? false,
         'blockSpam': p.getBool('blockSpam') ?? false,
         'premium': p.getBool('premium') ?? false,
+        'limit': kFreeLimit,
       });
     } catch (_) {}
+  }
+
+  static Future<void> setSpam(List<String> numbers) async {
+    try {
+      await _c.invokeMethod('setSpam', {'numbers': numbers});
+    } catch (_) {}
+  }
+
+  static Future<int> usage() async {
+    try {
+      return await _c.invokeMethod<int>('usage') ?? 0;
+    } catch (_) {
+      return 0;
+    }
   }
 
   static Future<bool> isRoleHeld() async {
@@ -29,12 +47,6 @@ class Native {
     } catch (_) {
       return false;
     }
-  }
-
-  static Future<void> addSpam(String number) async {
-    try {
-      await _c.invokeMethod('addSpam', {'number': number});
-    } catch (_) {}
   }
 
   static Future<List<String>> log() async {

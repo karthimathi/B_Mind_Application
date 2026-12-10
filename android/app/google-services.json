@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "913372981447",
+    "project_id": "bmind-5453c",
+    "storage_bucket": "bmind-5453c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:913372981447:android:86ed8b462b28cacd99f6e2",
+        "android_client_info": {
+          "package_name": "com.bmind.bmind"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCQgxJrHNBFww6_Q6Sg4tv0ysoWFoH5fxY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -24,20 +24,20 @@ class MainActivity : FlutterActivity() {
                             .putBoolean("blockUnknown", call.argument<Boolean>("blockUnknown") ?: false)
                             .putBoolean("blockSpam", call.argument<Boolean>("blockSpam") ?: false)
                             .putBoolean("premium", call.argument<Boolean>("premium") ?: false)
+                            .putInt("limit", call.argument<Int>("limit") ?: 10)
                             .apply()
                         result.success(true)
                     }
-                    "isRoleHeld" -> result.success(roleHeld())
-                    "requestRole" -> requestRole(result)
-                    "addSpam" -> {
-                        val n = Screening.normalize(call.argument<String>("number") ?: "")
-                        if (n.isNotEmpty()) {
-                            val set = (prefs.getStringSet("spam", emptySet()) ?: emptySet()).toMutableSet()
-                            set.add(n)
-                            prefs.edit().putStringSet("spam", set).apply()
-                        }
+                    "setSpam" -> {
+                        val list = call.argument<List<String>>("numbers") ?: emptyList()
+                        val set = list.map { Screening.normalize(it) }
+                            .filter { it.isNotEmpty() }.toSet()
+                        prefs.edit().putStringSet("spam", set).apply()
                         result.success(true)
                     }
+                    "usage" -> result.success(Screening.monthBlocks(prefs))
+                    "isRoleHeld" -> result.success(roleHeld())
+                    "requestRole" -> requestRole(result)
                     "getLog" -> result.success(Screening.readLog(prefs))
                     else -> result.notImplemented()
                 }
