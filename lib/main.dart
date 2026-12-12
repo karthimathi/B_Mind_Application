@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'ad_service.dart';
 import 'auth_screen.dart';
 import 'info_screens.dart';
 import 'native.dart';
@@ -15,6 +16,7 @@ import 'widgets.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  AdService.init();
   runApp(const BMindApp());
 }
 
@@ -57,7 +59,8 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   late SharedPreferences p;
   bool ready = false, roleOn = false;
-  StreamSubscription? _planSub, _spamSub;
+  bool? _commPremium;
+  StreamSubscription? _planSub, _spamSub, _commSub;
   late final AnimationController _pulse = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1500))
     ..repeat(reverse: true);
@@ -82,8 +85,13 @@ class _HomeScreenState extends State<HomeScreen>
     final uid = FirebaseAuth.instance.currentUser!.uid;
     final doc = FirebaseFirestore.instance.collection('users').doc(uid);
     _planSub = doc.snapshots().listen((d) {
-      p.setBool('premium', d.data()?['premium'] == true);
+      final v = d.data()?['premium'] == true;
+      p.setBool('premium', v);
       Native.syncFrom(p);
+      if (_commSub == null || _commPremium != v) {
+        _commPremium = v;
+        _startCommunity(v);
+      }
       if (mounted) setState(() {});
     }, onError: (_) {});
     _spamSub = doc.collection('spam').snapshots().listen((q) {
@@ -91,10 +99,25 @@ class _HomeScreenState extends State<HomeScreen>
     }, onError: (_) {});
   }
 
+  // Standard: top 10 community numbers. Premium: the full list.
+  void _startCommunity(bool prem) {
+    _commSub?.cancel();
+    final q = FirebaseFirestore.instance
+        .collection('spamDB')
+        .where('count', isGreaterThanOrEqualTo: kCommunityThreshold)
+        .orderBy('count', descending: true)
+        .limit(prem ? kPremiumSyncLimit : kAutoDetectFree);
+    _commSub = q.snapshots().listen((s) {
+      Native.setCommunity(
+          s.docs.map((d) => '${d.id}:${d.data()['count'] ?? 0}').toList());
+    }, onError: (_) {});
+  }
+
   @override
   void dispose() {
     _planSub?.cancel();
     _spamSub?.cancel();
+    _commSub?.cancel();
     _pulse.dispose();
     super.dispose();
   }
@@ -131,7 +154,7 @@ class _HomeScreenState extends State<HomeScreen>
         builder: (c) => AlertDialog(
           title: const Text('Premium feature'),
           content: const Text(
-              'Premium (₹11 per month) gives unlimited spam blocking, unknown and private number blocking, repeated caller blocking and no ads.\n\nSubscriptions will start after BMind is published on Google Play.'),
+              'Premium gives unlimited reports, automatic spam detection from the full community list, unknown and private number blocking, repeated caller blocking, detailed call information and no ads.\n\nPaid Premium is coming soon. Thank you for your interest!'),
           actions: [
             FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
           ],
@@ -144,6 +167,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     await Native.syncFrom(p);
     await Native.setSpam([]);
+    await Native.setCommunity([]);
     await FirebaseAuth.instance.signOut();
   }
 
@@ -267,17 +291,23 @@ class _HomeScreenState extends State<HomeScreen>
                     Icons.report_gmailerrorred,
                     'Block spam calls',
                     premium
-                        ? 'Premium: unlimited blocking'
-                        : 'Standard: up to $kFreeLimit blocks per month',
-                    blockSpam,
-                    (v) => _set('blockSpam', v)),
+                        ? 'Premium: automatic spam detection'
+                        : 'Standard: your reports + $kAutoDetectFree auto-detected numbers',
+                    blockSpam, (v) async {
+                  await _set('blockSpam', v);
+                  if (v) AdService.showForStandard(premium: premium);
+                }),
                 ListTile(
                   leading: const Icon(Icons.list_alt),
                   title: const Text('My spam numbers'),
-                  subtitle: const Text('Add or delete numbers you reported',
-                      style: TextStyle(fontSize: 12)),
+                  subtitle: Text(
+                      premium
+                          ? 'Add or delete numbers you reported'
+                          : 'Report up to $kMaxReports numbers',
+                      style: const TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.push(context, fade(const SpamScreen())),
+                  onTap: () => Navigator.push(
+                      context, fade(SpamScreen(premium: premium))),
                 ),
               ]),
             ),
@@ -287,19 +317,20 @@ class _HomeScreenState extends State<HomeScreen>
                 Text(premium ? 'Premium plan' : 'Standard plan',
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                _feature('Block reported spam numbers (limited per month)', true),
-                _feature('Unlimited spam blocking', premium),
+                _feature('Report up to $kMaxReports spam numbers', true),
+                _feature('Auto-detect and block $kAutoDetectFree community spam numbers', true),
+                _feature('Unlimited reports', premium),
+                _feature('Automatic detection from the full community list', premium),
                 _feature('Block unknown and private numbers', premium),
                 _feature('Block repeated callers', premium),
+                _feature('Detailed call information', premium),
                 _feature('No advertisements', premium),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.tonal(
                     onPressed: premium ? null : _upsell,
-                    child: Text(premium
-                        ? 'You are on Premium'
-                        : 'Upgrade to Premium  ₹11/month'),
+                    child: Text(premium ? 'You are on Premium' : 'See Premium features'),
                   ),
                 ),
               ]),
