@@ -80,7 +80,7 @@ class TermsScreen extends StatelessWidget {
       '3. Your account',
       'Keep your password safe. You are responsible for activity in your account.'
     ],
-    [
+        [
       '4. Numbers you report',
       'Only report numbers that are really unwanted. Do not use BMind to harass anyone. When you report a number, it is saved in your account and adds one report to a shared community count. The shared count contains only the phone number and the number of reports, not your name or email. Numbers reported by enough users may be blocked automatically for other users. You can delete your own list at any time.'
     ],
