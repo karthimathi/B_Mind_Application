@@ -82,7 +82,7 @@ class TermsScreen extends StatelessWidget {
     ],
     [
       '4. Numbers you report',
-      'Only report numbers that are really unwanted. Do not use BMind to harass anyone. Numbers you report are stored in your account and you can delete them at any time.'
+      'Only report numbers that are really unwanted. Do not use BMind to harass anyone. When you report a number, it is saved in your account and adds one report to a shared community count. The shared count contains only the phone number and the number of reports, not your name or email. Numbers reported by enough users may be blocked automatically for other users. You can delete your own list at any time.'
     ],
     [
       '5. Your data',
@@ -99,6 +99,10 @@ class TermsScreen extends StatelessWidget {
     [
       '8. Changes and contact',
       'We may update these terms and the app. Continued use means you accept the updated terms. Contact: $supportEmail'
+    ],
+    [
+      '9. How does automatic spam detection work?',
+      'When several BMind users report the same number, it joins a shared community list and is blocked automatically. Standard blocks the 10 most reported numbers. Premium uses the full list. Detection improves as more people report spam, and it can occasionally block a number by mistake.'
     ],
   ];
 
