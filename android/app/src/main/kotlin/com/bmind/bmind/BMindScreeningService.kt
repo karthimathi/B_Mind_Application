@@ -31,15 +31,6 @@ object Screening {
         l.add(0, line)
         p.edit().putString("log", l.take(30).joinToString("\n")).apply()
     }
-
-    private fun monthKey(): String =
-        "blocks_" + SimpleDateFormat("yyyyMM", Locale.US).format(Date())
-
-    fun monthBlocks(p: SharedPreferences): Int = p.getInt(monthKey(), 0)
-
-    fun addBlock(p: SharedPreferences) {
-        p.edit().putInt(monthKey(), monthBlocks(p) + 1).apply()
-    }
 }
 
 class BMindScreeningService : CallScreeningService() {
@@ -61,7 +52,6 @@ class BMindScreeningService : CallScreeningService() {
         val blockUnknown = p.getBoolean("blockUnknown", false)
         val blockSpam = p.getBoolean("blockSpam", false)
         val premium = p.getBoolean("premium", false)
-        val limit = p.getInt("limit", 10)
         val canReadContacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
                 PackageManager.PERMISSION_GRANTED
 
@@ -72,37 +62,47 @@ class BMindScreeningService : CallScreeningService() {
         }
 
         val count = recordCall(p, norm)
-        val spamList = p.getStringSet("spam", emptySet()) ?: emptySet()
-        val listed = norm.isNotEmpty() && spamList.contains(norm)
+        val ownList = p.getStringSet("spam", emptySet()) ?: emptySet()
+        val community = p.getStringSet("community", emptySet()) ?: emptySet()
+        val ownHit = norm.isNotEmpty() && ownList.contains(norm)
+        val commHit = if (norm.isEmpty()) null
+                      else community.firstOrNull { it.substringBefore(":") == norm }
+        val commCount = commHit?.substringAfter(":")?.toIntOrNull() ?: 0
 
         var reason = ""
-        var limitHit = false
+        var detail = ""
 
-        if (premium) {
-            if (blockUnknown) {
-                if (norm.isEmpty()) reason = "Private number"
-                else if (contactsOn && canReadContacts) reason = "Unknown number"
+        if (blockSpam) {
+            if (ownHit) {
+                reason = "Reported by you"
+                detail = "You added this number to your spam list"
+            } else if (commHit != null) {
+                reason = if (premium) "Community spam" else "Auto-detected spam"
+                detail = "Reported by $commCount users"
             }
-            if (reason.isEmpty() && blockSpam) {
-                if (listed) reason = "Spam number"
-                else if (count >= 3) reason = "Repeated caller"
+        }
+        if (reason.isEmpty() && premium && blockUnknown) {
+            if (norm.isEmpty()) {
+                reason = "Private number"
+                detail = "Caller hid their number"
+            } else if (contactsOn && canReadContacts) {
+                reason = "Unknown number"
+                detail = "Not in your contacts"
             }
-        } else if (blockSpam && listed) {
-            if (Screening.monthBlocks(p) < limit) reason = "Spam number"
-            else limitHit = true
+        }
+        if (reason.isEmpty() && premium && blockSpam && count >= 3) {
+            reason = "Repeated caller"
+            detail = "$count calls in 24 hours"
         }
 
-        val time = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
-        val shown = if (raw.isEmpty()) "Private" else raw
-
         if (reason.isEmpty()) {
-            if (limitHit) Screening.addLog(p, "$shown  -  monthly limit reached, call allowed  -  $time")
             respondToCall(details, allow)
             return
         }
 
-        if (!premium) Screening.addBlock(p)
-        Screening.addLog(p, "$shown  -  $reason  -  $time")
+        val time = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
+        val shown = if (raw.isEmpty()) "Private" else raw
+        Screening.addLog(p, listOf(shown, reason, detail, time).joinToString("\t"))
 
         respondToCall(
             details,
