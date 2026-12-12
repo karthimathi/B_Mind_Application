@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'native.dart';
 import 'widgets.dart';
 
 String normalizeNumber(String n) {
@@ -9,7 +10,8 @@ String normalizeNumber(String n) {
 }
 
 class SpamScreen extends StatefulWidget {
-  const SpamScreen({super.key});
+  final bool premium;
+  const SpamScreen({super.key, required this.premium});
   @override
   State<SpamScreen> createState() => _SpamScreenState();
 }
@@ -31,14 +33,49 @@ class _SpamScreenState extends State<SpamScreen> {
   void _snack(String t) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(t)));
 
-  void _add() {
+  void _limitDialog() => showDialog(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Report limit reached'),
+          content: Text(
+              'The Standard plan allows up to $kMaxReports reported numbers. Delete one to add another, or use Premium for unlimited reports.'),
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
+          ],
+        ),
+      );
+
+  // Adds one report to the shared community list (one report per person per number).
+  void _reportToCommunity(String n) {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final db = FirebaseFirestore.instance;
+    final ref = db.collection('spamDB').doc(n);
+    final batch = db.batch();
+    batch.set(ref, {'count': FieldValue.increment(1)}, SetOptions(merge: true));
+    batch.set(ref.collection('reporters').doc(uid),
+        {'t': FieldValue.serverTimestamp()});
+    batch.commit().catchError((_) {});
+  }
+
+  Future<void> _add() async {
     final n = normalizeNumber(ctrl.text);
     if (n.length < 6) {
       _snack('Enter a valid phone number');
       return;
     }
+    if (!widget.premium) {
+      try {
+        final snap = await col.get();
+        if (snap.size >= kMaxReports && !snap.docs.any((d) => d.id == n)) {
+          if (mounted) _limitDialog();
+          return;
+        }
+      } catch (_) {}
+    }
     col.doc(n).set({'number': n, 'createdAt': FieldValue.serverTimestamp()});
+    _reportToCommunity(n);
     ctrl.clear();
+    if (!mounted) return;
     FocusScope.of(context).unfocus();
     _snack('Reported as spam');
   }
@@ -80,27 +117,41 @@ class _SpamScreenState extends State<SpamScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
                   final nums = s.data!.docs.map((d) => d.id).toList()..sort();
-                  if (nums.isEmpty) {
-                    return const Center(child: Text('No reported numbers yet'));
-                  }
-                  return ListView.builder(
-                    itemCount: nums.length,
-                    itemBuilder: (_, i) => Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: ListTile(
-                        leading: const Icon(Icons.report, color: Colors.orangeAccent),
-                        title: Text(nums[i]),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => _delete(nums[i]),
-                        ),
+                  return Column(children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        widget.premium
+                            ? '${nums.length} reported numbers'
+                            : '${nums.length} of $kMaxReports reports used',
+                        style: const TextStyle(color: Colors.white70),
                       ),
                     ),
-                  );
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: nums.isEmpty
+                          ? const Center(child: Text('No reported numbers yet'))
+                          : ListView.builder(
+                              itemCount: nums.length,
+                              itemBuilder: (_, i) => Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: ListTile(
+                                  leading: const Icon(Icons.report,
+                                      color: Colors.orangeAccent),
+                                  title: Text(nums[i]),
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.delete_outline),
+                                    onPressed: () => _delete(nums[i]),
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ]);
                 },
               ),
             ),
