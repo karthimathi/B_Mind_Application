@@ -1,8 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// Standard plan: spam blocks allowed per month. Change this one number to change the limit.
-const kFreeLimit = 10;
+// ---- Plan limits: change these numbers to change the rules ----
+const kMaxReports = 10;          // Standard: numbers a user may report
+const kAutoDetectFree = 10;      // Standard: community spam numbers auto-blocked
+const kPremiumSyncLimit = 1000;  // Premium: max community numbers loaded
+const kCommunityThreshold = 3;   // reports needed before a number counts as spam
 
 class Native {
   static const _c = MethodChannel('bmind/native');
@@ -14,7 +17,6 @@ class Native {
         'blockUnknown': p.getBool('blockUnknown') ?? false,
         'blockSpam': p.getBool('blockSpam') ?? false,
         'premium': p.getBool('premium') ?? false,
-        'limit': kFreeLimit,
       });
     } catch (_) {}
   }
@@ -25,12 +27,10 @@ class Native {
     } catch (_) {}
   }
 
-  static Future<int> usage() async {
+  static Future<void> setCommunity(List<String> items) async {
     try {
-      return await _c.invokeMethod<int>('usage') ?? 0;
-    } catch (_) {
-      return 0;
-    }
+      await _c.invokeMethod('setCommunity', {'items': items});
+    } catch (_) {}
   }
 
   static Future<bool> isRoleHeld() async {
