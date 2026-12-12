@@ -24,7 +24,6 @@ class MainActivity : FlutterActivity() {
                             .putBoolean("blockUnknown", call.argument<Boolean>("blockUnknown") ?: false)
                             .putBoolean("blockSpam", call.argument<Boolean>("blockSpam") ?: false)
                             .putBoolean("premium", call.argument<Boolean>("premium") ?: false)
-                            .putInt("limit", call.argument<Int>("limit") ?: 10)
                             .apply()
                         result.success(true)
                     }
@@ -35,7 +34,11 @@ class MainActivity : FlutterActivity() {
                         prefs.edit().putStringSet("spam", set).apply()
                         result.success(true)
                     }
-                    "usage" -> result.success(Screening.monthBlocks(prefs))
+                    "setCommunity" -> {
+                        val list = call.argument<List<String>>("items") ?: emptyList()
+                        prefs.edit().putStringSet("community", list.toSet()).apply()
+                        result.success(true)
+                    }
                     "isRoleHeld" -> result.success(roleHeld())
                     "requestRole" -> requestRole(result)
                     "getLog" -> result.success(Screening.readLog(prefs))
