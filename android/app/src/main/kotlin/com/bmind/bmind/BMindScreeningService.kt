@@ -51,7 +51,9 @@ class BMindScreeningService : CallScreeningService() {
         val contactsOn = p.getBoolean("contacts", false)
         val blockUnknown = p.getBoolean("blockUnknown", false)
         val blockSpam = p.getBoolean("blockSpam", false)
-        val premium = p.getBoolean("premium", false)
+        val until = p.getLong("premiumUntil", 0L)
+        val premium = p.getBoolean("premium", false) &&
+            (until == 0L || System.currentTimeMillis() < until)
         val canReadContacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
                 PackageManager.PERMISSION_GRANTED
 

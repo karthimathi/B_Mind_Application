@@ -90,7 +90,7 @@ class TermsScreen extends StatelessWidget {
     ],
     [
       '6. Plans and payments',
-      'The Standard plan is free and has a monthly limit on blocked spam calls. Premium costs Rs 11 per month, is billed through Google Play, and renews automatically until you cancel it in Google Play > Payments and subscriptions > Subscriptions. Refunds follow Google Play policy.'
+      'The Standard plan is free. Premium costs Rs 11 per month, is paid by UPI AutoPay through our payment provider, and renews automatically every month until you cancel. You can cancel in the app (Cancel subscription) or in your UPI app, and Premium stays active until the end of the month you paid for. Payments are processed by the payment provider, and BMind does not see or store your UPI or card details. For refund requests, email us.'
     ],
     [
       '7. Advertisements',

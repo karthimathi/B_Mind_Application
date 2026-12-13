@@ -17,6 +17,7 @@ class Native {
         'blockUnknown': p.getBool('blockUnknown') ?? false,
         'blockSpam': p.getBool('blockSpam') ?? false,
         'premium': p.getBool('premium') ?? false,
+        'premiumUntil': p.getInt('premiumUntil') ?? 0,
       });
     } catch (_) {}
   }

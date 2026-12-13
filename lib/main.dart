@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'ad_service.dart';
 import 'auth_screen.dart';
 import 'info_screens.dart';
@@ -61,6 +63,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool ready = false, roleOn = false;
   bool? _commPremium;
   StreamSubscription? _planSub, _spamSub, _commSub;
+  final _fn = FirebaseFunctions.instanceFor(region: 'asia-south1');
   late final AnimationController _pulse = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1500))
     ..repeat(reverse: true);
@@ -68,7 +71,11 @@ class _HomeScreenState extends State<HomeScreen>
   bool get contacts => p.getBool('contacts') ?? false;
   bool get blockUnknown => p.getBool('blockUnknown') ?? false;
   bool get blockSpam => p.getBool('blockSpam') ?? false;
-  bool get premium => p.getBool('premium') ?? false;
+  bool get premium {
+    if (!(p.getBool('premium') ?? false)) return false;
+    final until = p.getInt('premiumUntil') ?? 0;
+    return until == 0 || DateTime.now().millisecondsSinceEpoch < until;
+  }
 
   @override
   void initState() {
@@ -85,12 +92,17 @@ class _HomeScreenState extends State<HomeScreen>
     final uid = FirebaseAuth.instance.currentUser!.uid;
     final doc = FirebaseFirestore.instance.collection('users').doc(uid);
     _planSub = doc.snapshots().listen((d) {
-      final v = d.data()?['premium'] == true;
-      p.setBool('premium', v);
+      final data = d.data();
+      final manual = data?['premium'] == true;
+      final until =
+          (data?['premiumUntil'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+      final active = manual || until > DateTime.now().millisecondsSinceEpoch;
+      p.setBool('premium', active);
+      p.setInt('premiumUntil', manual ? 0 : until);
       Native.syncFrom(p);
-      if (_commSub == null || _commPremium != v) {
-        _commPremium = v;
-        _startCommunity(v);
+      if (_commSub == null || _commPremium != active) {
+        _commPremium = active;
+        _startCommunity(active);
       }
       if (mounted) setState(() {});
     }, onError: (_) {});
@@ -122,6 +134,9 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
+  void _snack(String t) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(t)));
+
   Future<void> _set(String key, bool v) async {
     await p.setBool(key, v);
     await Native.syncFrom(p);
@@ -133,8 +148,7 @@ class _HomeScreenState extends State<HomeScreen>
       final s = await Permission.contacts.request();
       if (!s.isGranted) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Contacts permission was not allowed')));
+        _snack('Contacts permission was not allowed');
         return;
       }
     }
@@ -149,28 +163,128 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  // ---------- Premium payment ----------
+  Future<void> _buy() async {
+    try {
+      final r = await _fn.httpsCallable('createSubscription').call();
+      final url = (r.data as Map)['url'] as String;
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) _snack('Could not start payment. Please try again');
+    }
+  }
+
+  Future<void> _refreshPremium() async {
+    try {
+      await _fn.httpsCallable('refreshPremium').call();
+      if (mounted) _snack('Checked. If you have paid, Premium appears shortly');
+    } catch (_) {
+      if (mounted) _snack('Could not check now. Try again later');
+    }
+  }
+
+  Future<void> _cancelPlan() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Cancel subscription?'),
+        content: const Text(
+            'Premium stays active until the end of the month you already paid for. It will not renew after that.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cancel plan')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    try {
+      await _fn.httpsCallable('cancelSubscription').call();
+      if (mounted) _snack('Cancelled. Premium stays until the paid month ends');
+    } catch (_) {
+      if (mounted) _snack('Could not cancel now. Please try again or email support');
+    }
+  }
+
   void _upsell() => showDialog(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('Premium feature'),
+          title: const Text('Premium  ₹11 per month'),
           content: const Text(
-              'Premium gives unlimited reports, automatic spam detection from the full community list, unknown and private number blocking, repeated caller blocking, detailed call information and no ads.\n\nPaid Premium is coming soon. Thank you for your interest!'),
+              'Unlimited reports, automatic spam detection from the full community list, unknown and private number blocking, repeated caller blocking, detailed call information and no ads.\n\nRenews every month by UPI AutoPay until you cancel. You can cancel any time in BMind or in your UPI app.'),
           actions: [
-            FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Not now')),
+            FilledButton(
+                onPressed: () {
+                  Navigator.pop(c);
+                  _buy();
+                },
+                child: const Text('Buy Premium')),
           ],
         ),
       );
 
-  Future<void> _logout() async {
+  // ---------- Account ----------
+  Future<void> _clearLocal() async {
     for (final k in ['contacts', 'blockUnknown', 'blockSpam', 'premium']) {
       await p.setBool(k, false);
     }
+    await p.setInt('premiumUntil', 0);
     await Native.syncFrom(p);
     await Native.setSpam([]);
     await Native.setCommunity([]);
+  }
+
+  Future<void> _logout() async {
+    await _clearLocal();
     await FirebaseAuth.instance.signOut();
   }
 
+  Future<void> _deleteAccount() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final pass = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete account'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text(
+              'This permanently deletes your account and your reported numbers list. It cannot be undone. Enter your password to confirm.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: pass,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Password'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await user.reauthenticateWithCredential(EmailAuthProvider.credential(
+          email: user.email!, password: pass.text));
+      final spam = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('spam')
+          .get();
+      for (final d in spam.docs) {
+        await d.reference.delete();
+      }
+      await _clearLocal();
+      await user.delete();
+    } on FirebaseAuthException catch (_) {
+      if (mounted) _snack('Could not delete. Check your password and try again');
+    } catch (_) {
+      if (mounted) _snack('Something went wrong. Please try again');
+    }
+  }
+
+  // ---------- Widgets ----------
   Widget _tile(IconData icon, String title, String sub, bool value,
           ValueChanged<bool> onChanged) =>
       SwitchListTile(
@@ -223,11 +337,13 @@ class _HomeScreenState extends State<HomeScreen>
                   if (v == 'help') Navigator.push(context, fade(const HelpScreen()));
                   if (v == 'terms') Navigator.push(context, fade(const TermsScreen()));
                   if (v == 'out') _logout();
+                  if (v == 'delete') _deleteAccount();
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'help', child: Text('Help')),
                   PopupMenuItem(value: 'terms', child: Text('Terms and Conditions')),
                   PopupMenuItem(value: 'out', child: Text('Log out')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete account')),
                 ],
               ),
             ]),
@@ -328,11 +444,23 @@ class _HomeScreenState extends State<HomeScreen>
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton.tonal(
+                  child: FilledButton(
                     onPressed: premium ? null : _upsell,
-                    child: Text(premium ? 'You are on Premium' : 'See Premium features'),
+                    child: Text(premium ? 'You are on Premium' : 'Buy Premium  ₹11/month'),
                   ),
                 ),
+                if (!premium)
+                  Center(
+                    child: TextButton(
+                        onPressed: _refreshPremium,
+                        child: const Text('I already paid - refresh')),
+                  ),
+                if (premium)
+                  Center(
+                    child: TextButton(
+                        onPressed: _cancelPlan,
+                        child: const Text('Cancel subscription')),
+                  ),
               ]),
             ),
           ]),

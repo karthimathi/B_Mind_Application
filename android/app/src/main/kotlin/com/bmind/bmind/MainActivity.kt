@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
                             .putBoolean("blockUnknown", call.argument<Boolean>("blockUnknown") ?: false)
                             .putBoolean("blockSpam", call.argument<Boolean>("blockSpam") ?: false)
                             .putBoolean("premium", call.argument<Boolean>("premium") ?: false)
+                            .putLong("premiumUntil", call.argument<Number>("premiumUntil")?.toLong() ?: 0L)
                             .apply()
                         result.success(true)
                     }

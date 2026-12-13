@@ -7,6 +7,8 @@ environment:
   sdk: '^3.14.0'
 
 dependencies:
+  cloud_functions: any
+  url_launcher: any
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
