@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'ad_service.dart';
 import 'auth_screen.dart';
 import 'info_screens.dart';
@@ -63,7 +61,6 @@ class _HomeScreenState extends State<HomeScreen>
   bool ready = false, roleOn = false;
   bool? _commPremium;
   StreamSubscription? _planSub, _spamSub, _commSub;
-  final _fn = FirebaseFunctions.instanceFor(region: 'asia-south1');
   late final AnimationController _pulse = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1500))
     ..repeat(reverse: true);
@@ -163,62 +160,14 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  // ---------- Premium payment ----------
-  Future<void> _buy() async {
-    try {
-      final r = await _fn.httpsCallable('createSubscription').call();
-      final url = (r.data as Map)['url'] as String;
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    } catch (_) {
-      if (mounted) _snack('Could not start payment. Please try again');
-    }
-  }
-
-  Future<void> _refreshPremium() async {
-    try {
-      await _fn.httpsCallable('refreshPremium').call();
-      if (mounted) _snack('Checked. If you have paid, Premium appears shortly');
-    } catch (_) {
-      if (mounted) _snack('Could not check now. Try again later');
-    }
-  }
-
-  Future<void> _cancelPlan() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Cancel subscription?'),
-        content: const Text(
-            'Premium stays active until the end of the month you already paid for. It will not renew after that.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cancel plan')),
-        ],
-      ),
-    );
-    if (yes != true) return;
-    try {
-      await _fn.httpsCallable('cancelSubscription').call();
-      if (mounted) _snack('Cancelled. Premium stays until the paid month ends');
-    } catch (_) {
-      if (mounted) _snack('Could not cancel now. Please try again or email support');
-    }
-  }
-
   void _upsell() => showDialog(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('Premium  ₹11 per month'),
+          title: const Text('Premium - coming soon'),
           content: const Text(
-              'Unlimited reports, automatic spam detection from the full community list, unknown and private number blocking, repeated caller blocking, detailed call information and no ads.\n\nRenews every month by UPI AutoPay until you cancel. You can cancel any time in BMind or in your UPI app.'),
+              'Premium will give unlimited reports, automatic spam detection from the full community list, unknown and private number blocking, repeated caller blocking, detailed call information and no ads.\n\nPaid Premium is not available yet. Thank you for your interest!'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Not now')),
-            FilledButton(
-                onPressed: () {
-                  Navigator.pop(c);
-                  _buy();
-                },
-                child: const Text('Buy Premium')),
+            FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
           ],
         ),
       );
@@ -444,23 +393,13 @@ class _HomeScreenState extends State<HomeScreen>
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
+                  child: FilledButton.tonal(
                     onPressed: premium ? null : _upsell,
-                    child: Text(premium ? 'You are on Premium' : 'Buy Premium  ₹11/month'),
+                    child: Text(premium
+                        ? 'You are on Premium'
+                        : 'Premium - coming soon'),
                   ),
                 ),
-                if (!premium)
-                  Center(
-                    child: TextButton(
-                        onPressed: _refreshPremium,
-                        child: const Text('I already paid - refresh')),
-                  ),
-                if (premium)
-                  Center(
-                    child: TextButton(
-                        onPressed: _cancelPlan,
-                        child: const Text('Cancel subscription')),
-                  ),
               ]),
             ),
           ]),

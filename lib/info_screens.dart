@@ -90,7 +90,7 @@ class TermsScreen extends StatelessWidget {
     ],
     [
       '6. Plans and payments',
-      'The Standard plan is free. Premium costs Rs 11 per month, is paid by UPI AutoPay through our payment provider, and renews automatically every month until you cancel. You can cancel in the app (Cancel subscription) or in your UPI app, and Premium stays active until the end of the month you paid for. Payments are processed by the payment provider, and BMind does not see or store your UPI or card details. For refund requests, email us.'
+      'The Standard plan is free and has limits on reports and automatic detection. A paid Premium plan with unlimited features may be offered in the future. Its price and payment method will be shown before you buy, and you will never be charged without your clear consent.'
     ],
     [
       '7. Advertisements',
