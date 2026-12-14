@@ -16,5 +16,5 @@ jobs:
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: bmind-apk
+          name: SpamLocker-apk
           path: build/app/outputs/flutter-apk/app-release.apk
