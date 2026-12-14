@@ -1,14 +1,12 @@
 name: bmind
 description: BMind smart call protection.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: '^3.14.0'
 
 dependencies:
-  cloud_functions: any
-  url_launcher: any
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
@@ -23,6 +21,12 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: any
 
 flutter:
   uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon.png"
