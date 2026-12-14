@@ -2,6 +2,12 @@ name: Build APK
 on: [push, workflow_dispatch]
 jobs:
   build:
+         - name: Upload Spam Locker APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spam-Locker-APK
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
