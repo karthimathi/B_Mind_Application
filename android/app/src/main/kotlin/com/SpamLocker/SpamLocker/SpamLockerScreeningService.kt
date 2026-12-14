@@ -1,4 +1,4 @@
-package com.bmind.bmind
+package com.SpamLocker.SpamLocker
 
 import android.Manifest
 import android.content.Context
@@ -14,7 +14,7 @@ import java.util.Date
 import java.util.Locale
 
 object Screening {
-    const val PREFS = "bmind_native"
+    const val PREFS = "SpamLocker_native"
 
     fun normalize(n: String): String {
         val d = n.filter { it.isDigit() }
