@@ -33,7 +33,7 @@ object Screening {
     }
 }
 
-class BMindScreeningService : CallScreeningService() {
+class SpamLockerScreeningService : CallScreeningService() {
 
     override fun onScreenCall(details: Call.Details) {
         val allow = CallResponse.Builder().build()

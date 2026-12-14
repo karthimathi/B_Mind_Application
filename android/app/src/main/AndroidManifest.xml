@@ -35,9 +35,9 @@
         </activity>
 
         <service
-            android:name=".BMindScreeningService"
+            android:name=".SpamLockerScreeningService"
             android:exported="true"
-            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            android:permission="android.permission.SPAMLOCKER_SCREENING_SERVICE">
 
             <intent-filter>
                 <action android:name="android.telecom.CallScreeningService"/>
