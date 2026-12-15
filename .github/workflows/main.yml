@@ -41,7 +41,7 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | tail -1)
           echo "=== APP INFO (name, package, version) ==="
-          $AAPT dump badging $APK | grep -E "^package:|application-label:" || true
+                    $AAPT dump badging $APK | grep -E "^package:|application-label:|launchable-activity" || true
           echo "=== ADMOB APP ID ==="
           ID=$($AAPT dump xmltree $APK AndroidManifest.xml | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" | grep -o "ca-app-pub-[0-9]*~[0-9]*" | head -1)
           if [ -n "$ID" ]; then echo "FOUND: $ID"; else echo "NOT FOUND or wrong format"; fi
