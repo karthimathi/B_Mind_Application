@@ -40,19 +40,32 @@ jobs:
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
           AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | tail -1)
-          echo "=== APP INFO (name, package, version) ==="
-                    $AAPT dump badging $APK | grep -E "^package:|application-label:|launchable-activity" || true
+          $AAPT dump badging $APK > badging.txt
+          grep -E "^package:|application-label:|launchable-activity" badging.txt || true
+          grep -o "package: name='[^']*'" badging.txt | head -1 | cut -d"'" -f2 > pkg.txt
+          grep -o "launchable-activity: name='[^']*'" badging.txt | head -1 | cut -d"'" -f2 > act.txt
+          echo "PACKAGE=$(cat pkg.txt)  ACTIVITY=$(cat act.txt)"
           echo "=== ADMOB APP ID ==="
-          ID=$($AAPT dump xmltree $APK AndroidManifest.xml | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" | grep -o "ca-app-pub-[0-9]*~[0-9]*" | head -1)
-          if [ -n "$ID" ]; then echo "FOUND: $ID"; else echo "NOT FOUND or wrong format"; fi
+          $AAPT dump xmltree $APK AndroidManifest.xml | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" || echo "ADMOB meta-data NOT FOUND"
           echo "=== PERMISSIONS ==="
           $AAPT dump permissions $APK | grep -E "INTERNET|READ_CONTACTS" || true
+          if [ ! -s act.txt ]; then
+            echo "=== NO LAUNCHER ACTIVITY FOUND: full manifest follows ==="
+            $AAPT dump xmltree $APK AndroidManifest.xml
+          fi
       - name: Write test script
         run: |
           cat > verify.sh <<'EOF'
+          PKG=$(cat pkg.txt)
+          ACT=$(cat act.txt)
+          echo "Testing package=$PKG activity=$ACT"
+          if [ -z "$ACT" ]; then
+            echo "RESULT: FAIL - the APK has no launcher activity"
+            exit 1
+          fi
           adb install -r build/app/outputs/flutter-apk/app-release.apk
           adb logcat -c
-          adb shell monkey -p com.bmind.bmind -c android.intent.category.LAUNCHER 1
+          adb shell am start -n "$PKG/$ACT"
           sleep 25
           adb logcat -d > logcat.txt
           if grep -q "FATAL EXCEPTION" logcat.txt; then
@@ -60,7 +73,7 @@ jobs:
             grep -n -A25 "FATAL EXCEPTION" logcat.txt | head -80
             exit 1
           fi
-          if adb shell pidof com.bmind.bmind > /dev/null; then
+          if adb shell pidof "$PKG" > /dev/null; then
             echo "RESULT: PASS - the app opened and is running"
           else
             echo "RESULT: FAIL - the app is not running"
