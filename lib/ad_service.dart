@@ -1,4 +1,4 @@
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+//import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 // TEST ad unit from Google. Replace with your own AdMob ad unit before public release.
 const kInterstitialId = 'ca-app-pub-3940256099942544/1033173712';
