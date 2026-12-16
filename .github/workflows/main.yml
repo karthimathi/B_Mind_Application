@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -45,9 +45,14 @@ jobs:
 
       - name: Build APK
         run: |
+          set -o pipefail
+
           for i in 1 2 3; do
+            echo "Build attempt $i of 3"
+
             if flutter build apk --release --no-shrink 2>&1 | tee build.log; then
-              exit 0
+              echo "Flutter build command completed."
+              break
             fi
 
             if grep -Eq '429|Too Many Requests' build.log; then
@@ -57,21 +62,40 @@ jobs:
               echo "Build failed for a reason other than rate limiting."
               exit 1
             fi
-          done
-          exit 1
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: bmind-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+            if [ "$i" -eq 3 ]; then
+              echo "All three build attempts failed."
+              exit 1
+            fi
+          done
+
+      - name: Verify APK exists
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK was not generated."
+            echo "=== BUILD LOG ==="
+            cat build.log
+            echo "=== AVAILABLE APK FILES ==="
+            find build -type f -name "*.apk" 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "APK successfully generated."
+          ls -lh "$APK"
 
       - name: Check APK contents
         run: |
-          APK=build/app/outputs/flutter-apk/app-release.apk
-          AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | tail -1)
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
 
-          $AAPT dump badging $APK > badging.txt
+          if [ -z "$AAPT" ]; then
+            echo "ERROR: aapt not found."
+            exit 1
+          fi
+
+          "$AAPT" dump badging "$APK" > badging.txt
 
           grep -E "^package:|application-label:|launchable-activity" badging.txt || true
 
@@ -81,16 +105,24 @@ jobs:
           echo "PACKAGE=$(cat pkg.txt) ACTIVITY=$(cat act.txt)"
 
           echo "=== ADMOB APP ID ==="
-          $AAPT dump xmltree $APK AndroidManifest.xml | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" || echo "ADMOB meta-data NOT FOUND"
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" || echo "ADMOB meta-data NOT FOUND"
 
           echo "=== PERMISSIONS ==="
-          $AAPT dump permissions $APK | grep -E "INTERNET|READ_CONTACTS" || true
+          "$AAPT" dump permissions "$APK" | grep -E "INTERNET|READ_CONTACTS" || true
 
-          if [ ! -s act.txt ]; then
-            echo "NO LAUNCHER ACTIVITY FOUND"
-            $AAPT dump xmltree $APK AndroidManifest.xml
+          if [ ! -s pkg.txt ] || [ ! -s act.txt ]; then
+            echo "ERROR: Package name or launcher activity missing."
+            "$AAPT" dump xmltree "$APK" AndroidManifest.xml
             exit 1
           fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v5
+        with:
+          name: bmind-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Write test script
         run: |
@@ -143,7 +175,7 @@ jobs:
 
       - name: Upload crash logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: logcat
           path: logcat.txt
