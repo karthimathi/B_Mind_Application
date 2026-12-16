@@ -31,7 +31,9 @@
                 <action android:name="android.telecom.CallScreeningService"/>
             </intent-filter>
         </service>
-        
+        <meta-data
+        android:name="com.google.android.gms.ads.APPLICATION_ID"
+        android:value="ca-app-pub-1352074404987768~8991523336"/>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
