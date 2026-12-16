@@ -1,5 +1,5 @@
 
-name: Build APK
+name: Build and Test BMind Android
 
 on:
   push:
@@ -8,10 +8,11 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout source
+        uses: actions/checkout@v4
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -19,7 +20,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Gradle and dependency cache
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Setup Flutter
@@ -28,67 +29,80 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare signing key
+      - name: Check signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/app/upload-keystore.jks
-          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" > android/key.properties
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> android/key.properties
-          echo "keyAlias=upload" >> android/key.properties
-          echo "storeFile=upload-keystore.jks" >> android/key.properties
+          if [ -z "$KEYSTORE_BASE64" ] || \
+             [ -z "$KEYSTORE_PASSWORD" ] || \
+             [ -z "$KEY_PASSWORD" ]; then
+            echo "ERROR: Android signing secrets are missing."
+            exit 1
+          fi
+
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p android/app
+
+          echo "$KEYSTORE_BASE64" | base64 --decode \
+            > android/app/upload-keystore.jks
+
+          test -s android/app/upload-keystore.jks
+
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=upload
+          storeFile=upload-keystore.jks
+          EOF
 
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Make launcher icons
-        if: hashFiles('assets/icon.png') != ''
+      - name: Generate launcher icons
+        if: hashFiles('assets/icons.png') != ''
         run: dart run flutter_launcher_icons
 
-      - name: Build APK
+      - name: Build release APK
         run: |
-          set -o pipefail
+          flutter build apk --release --no-shrink
 
-          for i in 1 2 3; do
-            echo "Build attempt $i of 3"
+      - name: Build release AAB
+        run: |
+          flutter build appbundle --release --no-shrink
 
-            if flutter build apk --release --no-shrink 2>&1 | tee build.log; then
-              echo "Flutter build command completed."
-              break
-            fi
-
-            if grep -Eq '429|Too Many Requests' build.log; then
-              echo "Maven rate limit detected. Waiting 180 seconds..."
-              sleep 180
-            else
-              echo "Build failed for a reason other than rate limiting."
-              exit 1
-            fi
-
-            if [ "$i" -eq 3 ]; then
-              echo "All three build attempts failed."
-              exit 1
-            fi
-          done
-
-      - name: Verify APK exists
+      - name: Verify APK and AAB
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
+          AAB="build/app/outputs/bundle/release/app-release.aab"
 
-          if [ ! -f "$APK" ]; then
-            echo "ERROR: APK was not generated."
-            echo "=== BUILD LOG ==="
-            cat build.log
-            echo "=== AVAILABLE APK FILES ==="
-            find build -type f -name "*.apk" 2>/dev/null || true
+          if [ ! -s "$APK" ]; then
+            echo "ERROR: APK missing."
             exit 1
           fi
 
-          echo "APK successfully generated."
+          if [ ! -s "$AAB" ]; then
+            echo "ERROR: AAB missing."
+            exit 1
+          fi
+
+          echo "APK:"
           ls -lh "$APK"
 
-      - name: Check APK contents
+          echo "AAB:"
+          ls -lh "$AAB"
+
+      - name: Inspect APK
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
-          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
+          AAPT=$(find "$ANDROID_HOME/build-tools" \
+            -name aapt | sort -V | tail -1)
 
           if [ -z "$AAPT" ]; then
             echo "ERROR: aapt not found."
@@ -97,40 +111,37 @@ jobs:
 
           "$AAPT" dump badging "$APK" > badging.txt
 
-          grep -E "^package:|application-label:|launchable-activity" badging.txt || true
+          grep -E "^package:|application-label:|launchable-activity" \
+            badging.txt || true
 
-          grep -o "package: name='[^']*'" badging.txt | head -1 | cut -d"'" -f2 > pkg.txt
-          grep -o "launchable-activity: name='[^']*'" badging.txt | head -1 | cut -d"'" -f2 > act.txt
+          grep -o "package: name='[^']*'" badging.txt \
+            | head -1 | cut -d"'" -f2 > pkg.txt
 
-          echo "PACKAGE=$(cat pkg.txt) ACTIVITY=$(cat act.txt)"
-
-          echo "=== ADMOB APP ID ==="
-          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" || echo "ADMOB meta-data NOT FOUND"
-
-          echo "=== PERMISSIONS ==="
-          "$AAPT" dump permissions "$APK" | grep -E "INTERNET|READ_CONTACTS" || true
+          grep -o "launchable-activity: name='[^']*'" badging.txt \
+            | head -1 | cut -d"'" -f2 > act.txt
 
           if [ ! -s pkg.txt ] || [ ! -s act.txt ]; then
-            echo "ERROR: Package name or launcher activity missing."
-            "$AAPT" dump xmltree "$APK" AndroidManifest.xml
+            echo "ERROR: Package or launcher activity missing."
             exit 1
           fi
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v5
-        with:
-          name: bmind-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-          retention-days: 30
+          echo "PACKAGE=$(cat pkg.txt)"
+          echo "ACTIVITY=$(cat act.txt)"
 
-      - name: Write test script
+          echo "=== ADMOB APP ID ==="
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml \
+            | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" \
+            || echo "AdMob metadata not found"
+
+      - name: Create Android test script
         run: |
           cat > verify.sh <<'EOF'
+          set -e
+
           PKG=$(cat pkg.txt)
           ACT=$(cat act.txt)
 
-          echo "Testing package=$PKG activity=$ACT"
+          echo "Installing BMind: $PKG"
 
           adb install -r build/app/outputs/flutter-apk/app-release.apk
 
@@ -138,34 +149,35 @@ jobs:
 
           adb shell am start -n "$PKG/$ACT"
 
-          sleep 25
+          sleep 30
 
           adb logcat -d -v threadtime > logcat.txt
 
-          echo "=== SEARCHING FOR CRASHES ==="
-
-          grep -n -A 250 -B 15 -E "FATAL EXCEPTION|WorkDatabase|Room|SQLite|AndroidRuntime|Caused by:" logcat.txt || true
+          echo "=== APP CRASH CHECK ==="
 
           if grep -q "FATAL EXCEPTION" logcat.txt; then
-            echo "RESULT: CRASH"
+            echo "RESULT: FAIL - APP CRASHED"
+            grep -n -A 100 -B 10 "FATAL EXCEPTION" logcat.txt || true
             exit 1
           fi
 
           if adb shell pidof "$PKG" > /dev/null; then
-            echo "RESULT: PASS - APP RUNNING"
+            echo "RESULT: PASS - BMind process is running"
           else
-            echo "RESULT: FAIL - APP NOT RUNNING"
+            echo "RESULT: FAIL - BMind process not running"
             exit 1
           fi
           EOF
 
       - name: Enable KVM
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Test app on virtual phone
+      - name: Test APK on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -173,10 +185,22 @@ jobs:
           target: google_apis
           script: bash verify.sh
 
+      - name: Upload APK and AAB
+        if: success()
+        uses: actions/upload-artifact@v5
+        with:
+          name: BMind-Android-Release
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload crash logs
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: logcat
+          name: BMind-Test-Logs
           path: logcat.txt
           if-no-files-found: ignore
+          retention-days: 7
