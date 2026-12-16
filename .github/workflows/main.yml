@@ -27,7 +27,7 @@ jobs:
       - name: Build APK (retries on network errors)
         run: |
           for i in 1 2 3; do
-            flutter build apk --release && exit 0
+            flutter build apk --release --no-shrink && exit 0
             echo "Build failed, retrying in 90 seconds..."
             sleep 90
           done
