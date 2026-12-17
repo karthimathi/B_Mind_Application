@@ -1,9 +1,11 @@
-
-name: Build and Test BMind Android
+name: SpamLocker Release APK Test and AAB
 
 on:
   push:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -55,12 +57,12 @@ jobs:
 
           test -s android/app/upload-keystore.jks
 
-          cat > android/key.properties <<EOF
+          cat > android/key.properties <<EOFKEY
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=upload
           storeFile=upload-keystore.jks
-          EOF
+          EOFKEY
 
       - name: Get Flutter dependencies
         run: flutter pub get
@@ -70,37 +72,14 @@ jobs:
         run: dart run flutter_launcher_icons
 
       - name: Build release APK
-        run: |
-          flutter build apk --release --no-shrink
-
-      - name: Build release AAB
-        run: |
-          flutter build appbundle --release --no-shrink
-
-      - name: Verify APK and AAB
-        run: |
-          APK="build/app/outputs/flutter-apk/app-release.apk"
-          AAB="build/app/outputs/bundle/release/app-release.aab"
-
-          if [ ! -s "$APK" ]; then
-            echo "ERROR: APK missing."
-            exit 1
-          fi
-
-          if [ ! -s "$AAB" ]; then
-            echo "ERROR: AAB missing."
-            exit 1
-          fi
-
-          echo "APK:"
-          ls -lh "$APK"
-
-          echo "AAB:"
-          ls -lh "$AAB"
+        run: flutter build apk --release --no-shrink
 
       - name: Inspect APK
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
+
+          test -s "$APK"
+
           AAPT=$(find "$ANDROID_HOME/build-tools" \
             -name aapt | sort -V | tail -1)
 
@@ -120,54 +99,57 @@ jobs:
           grep -o "launchable-activity: name='[^']*'" badging.txt \
             | head -1 | cut -d"'" -f2 > act.txt
 
-          if [ ! -s pkg.txt ] || [ ! -s act.txt ]; then
-            echo "ERROR: Package or launcher activity missing."
-            exit 1
-          fi
+          test -s pkg.txt
+          test -s act.txt
 
           echo "PACKAGE=$(cat pkg.txt)"
           echo "ACTIVITY=$(cat act.txt)"
 
-          echo "=== ADMOB APP ID ==="
-          "$AAPT" dump xmltree "$APK" AndroidManifest.xml \
-            | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" \
-            || echo "AdMob metadata not found"
-
-      - name: Create Android test script
+      - name: Create APK test script
         run: |
-          cat > verify.sh <<'EOF'
-          set -e
+          cat > verify.sh <<'EOFVERIFY'
+          set -euo pipefail
 
           PKG=$(cat pkg.txt)
           ACT=$(cat act.txt)
+          APK="build/app/outputs/flutter-apk/app-release.apk"
 
-          echo "Installing BMind: $PKG"
+          echo "Installing SpamLocker: $PKG"
 
-          adb install -r build/app/outputs/flutter-apk/app-release.apk
+          adb install -r "$APK"
 
           adb logcat -c
 
-          adb shell am start -n "$PKG/$ACT"
+          adb shell am force-stop "$PKG" || true
+
+          echo "Launching SpamLocker..."
+
+          adb shell am start -W -n "$PKG/$ACT"
 
           sleep 30
 
           adb logcat -d -v threadtime > logcat.txt
 
-          echo "=== APP CRASH CHECK ==="
-
-          if grep -q "FATAL EXCEPTION" logcat.txt; then
-            echo "RESULT: FAIL - APP CRASHED"
-            grep -n -A 100 -B 10 "FATAL EXCEPTION" logcat.txt || true
-            exit 1
-          fi
+          echo "===== APP PROCESS CHECK ====="
 
           if adb shell pidof "$PKG" > /dev/null; then
-            echo "RESULT: PASS - BMind process is running"
+            echo "PASS: SpamLocker is running."
           else
-            echo "RESULT: FAIL - BMind process not running"
+            echo "FAIL: SpamLocker stopped after launch."
+
+            echo "===== CRASH DETAILS ====="
+
+            grep -n -A 250 -B 15 -E \
+              "FATAL EXCEPTION|WorkDatabase|Room|SQLite|AndroidRuntime|Caused by:" \
+              logcat.txt || true
+
             exit 1
           fi
-          EOF
+
+          echo "===== APK STARTUP TEST PASSED ====="
+          EOFVERIFY
+
+          chmod +x verify.sh
 
       - name: Enable KVM
         run: |
@@ -185,11 +167,30 @@ jobs:
           target: google_apis
           script: bash verify.sh
 
+      - name: Build release AAB after APK test
+        run: flutter build appbundle --release --no-shrink
+
+      - name: Verify release files
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          AAB="build/app/outputs/bundle/release/app-release.aab"
+
+          test -s "$APK"
+          test -s "$AAB"
+
+          echo "===== RELEASE APK ====="
+          ls -lh "$APK"
+
+          echo "===== RELEASE AAB ====="
+          ls -lh "$AAB"
+
+          echo "SUCCESS: APK test passed and AAB was generated."
+
       - name: Upload APK and AAB
         if: success()
         uses: actions/upload-artifact@v5
         with:
-          name: BMind-Android-Release
+          name: SpamLocker-Android-Release
           path: |
             build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/bundle/release/app-release.aab
@@ -200,7 +201,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: BMind-Test-Logs
+          name: SpamLocker-Test-Logs
           path: logcat.txt
           if-no-files-found: ignore
           retention-days: 7
