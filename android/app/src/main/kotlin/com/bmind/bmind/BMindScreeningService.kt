@@ -1,4 +1,4 @@
-package com.SpamLocker.SpamLocker
+package com.bmind.bmind
 
 import android.Manifest
 import android.content.Context
@@ -33,7 +33,7 @@ object Screening {
     }
 }
 
-class SpamLockerScreeningService : CallScreeningService() {
+class BMindScreeningService : CallScreeningService() {
 
     override fun onScreenCall(details: Call.Details) {
         val allow = CallResponse.Builder().build()

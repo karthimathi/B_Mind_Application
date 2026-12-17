@@ -1,4 +1,4 @@
-package com.SpamLocker.SpamLocker
+package com.bmind.bmind
 
 import android.app.Activity
 import android.app.role.RoleManager
